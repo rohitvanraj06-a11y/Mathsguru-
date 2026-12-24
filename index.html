@@ -3097,30 +3097,44 @@
       }
     });
 
-    // Android Capacitor Native Back Swipe / Button Fix
-    window.addEventListener("DOMContentLoaded", () => {
-      if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
-        window.Capacitor.Plugins.App.addListener("backButton", () => {
-          if (document.getElementById("roughPadModal")?.classList.contains("open")) return closeModal("roughPadModal");
-          if (document.getElementById("profileEditModal")?.classList.contains("open")) return closeModal("profileEditModal");
-          if (document.getElementById("aboutModal")?.classList.contains("open")) return closeModal("aboutModal");
-          if (document.getElementById("quizExitModal")?.classList.contains("open")) return closeQuizExitModal();
-          if (document.getElementById("navDrawer")?.classList.contains("open")) return toggleDrawer(false);
-          if (isQuizActive()) return requestExitQuiz(() => showQuizStart());
-          if (navStack.length > 1) {
-            navStack.pop();
-            switchTab(navStack[navStack.length - 1], false);
-            return;
-          }
-          const now = Date.now();
-          if (now - lastBackTap < 2000) {
-            window.Capacitor.Plugins.App.exitApp();
-          } else {
-            lastBackTap = now;
-            showToast("એપ બંધ કરવા ફરીથી બેક કરો");
-          }
-        });
+    // Robust Back Swipe / Hardware Back Handler (Capacitor + WebView)
+    function handleAppBack() {
+      if (document.getElementById("roughPadModal")?.classList.contains("open")) { closeModal("roughPadModal"); return true; }
+      if (document.getElementById("profileEditModal")?.classList.contains("open")) { closeModal("profileEditModal"); return true; }
+      if (document.getElementById("aboutModal")?.classList.contains("open")) { closeModal("aboutModal"); return true; }
+      if (document.getElementById("quizExitModal")?.classList.contains("open")) { closeQuizExitModal(); return true; }
+      if (document.getElementById("navDrawer")?.classList.contains("open")) { toggleDrawer(false); return true; }
+      if (typeof isQuizActive === "function" && isQuizActive()) { requestExitQuiz(() => showQuizStart()); return true; }
+      if (typeof navStack !== "undefined" && navStack.length > 1) {
+        navStack.pop();
+        switchTab(navStack[navStack.length - 1], false);
+        return true;
       }
+      return false;
+    }
+
+    let _capBackBound = false;
+    function bindCapacitorBack() {
+      const capApp = window.Capacitor?.Plugins?.App;
+      if (!capApp || _capBackBound) return;
+      _capBackBound = true;
+      try { capApp.removeAllListeners?.(); } catch (e) {}
+      capApp.addListener("backButton", () => {
+        if (handleAppBack()) return;
+        const now = Date.now();
+        if (now - lastBackTap < 2000) {
+          capApp.exitApp();
+        } else {
+          lastBackTap = now;
+          showToast("એપ બંધ કરવા ફરીથી બેક કરો");
+        }
+      });
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      bindCapacitorBack();
+      setTimeout(bindCapacitorBack, 400);
+      setTimeout(bindCapacitorBack, 1200);
     });
   </script>
 </body>
