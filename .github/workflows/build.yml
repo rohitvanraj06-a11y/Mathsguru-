@@ -39,7 +39,7 @@ jobs:
       - name: Add Android Platform
         run: npx cap add android
 
-      - name: Patch MainActivity for Native Back Swipe Fix
+      - name: Patch MainActivity for Native Back Swipe & Best Gujarati Female AI Voice
         run: |
           MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
           echo "Patching: $MAIN_ACT"
@@ -48,12 +48,83 @@ jobs:
           $PKG
 
           import android.os.Bundle;
+          import android.speech.tts.TextToSpeech;
+          import android.webkit.JavascriptInterface;
           import android.webkit.WebView;
           import android.widget.Toast;
           import com.getcapacitor.BridgeActivity;
+          import java.util.Locale;
 
-          public class MainActivity extends BridgeActivity {
+          public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitListener {
               private long lastBackPress = 0;
+              private TextToSpeech tts;
+              private boolean ttsReady = false;
+
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  tts = new TextToSpeech(this, this);
+                  WebView wv = getBridge().getWebView();
+                  if (wv != null) {
+                      wv.addJavascriptInterface(new NativeTTSBridge(), "AndroidTTS");
+                  }
+              }
+
+              @Override
+              public void onInit(int status) {
+                  if (status == TextToSpeech.SUCCESS) {
+                      Locale gu = new Locale("gu", "IN");
+                      int res = tts.setLanguage(gu);
+                      if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                          tts.setLanguage(new Locale("hi", "IN"));
+                      }
+                      if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+                          try {
+                              for (android.speech.tts.Voice v : tts.getVoices()) {
+                                  String lang = v.getLocale().getLanguage();
+                                  String name = v.getName().toLowerCase();
+                                  if (lang.equals("gu") && (name.contains("female") || name.contains("gud") || name.contains("guf") || name.contains("wavenet-a") || name.contains("standard-a") || name.contains("network"))) {
+                                      tts.setVoice(v);
+                                      break;
+                                  }
+                              }
+                          } catch (Exception ignored) {}
+                      }
+                      ttsReady = true;
+                  }
+              }
+
+              public class NativeTTSBridge {
+                  @JavascriptInterface
+                  public void speak(String text, float rate, boolean isSong) {
+                      if (ttsReady && tts != null) {
+                          if (isSong) {
+                              tts.setSpeechRate(Math.max(0.75f, rate - 0.08f));
+                              tts.setPitch(1.20f);
+                          } else {
+                              tts.setSpeechRate(rate);
+                              tts.setPitch(1.06f);
+                          }
+                          tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "gg_tts");
+                      }
+                  }
+
+                  @JavascriptInterface
+                  public void stop() {
+                      if (tts != null) {
+                          tts.stop();
+                      }
+                  }
+              }
+
+              @Override
+              public void onDestroy() {
+                  if (tts != null) {
+                      tts.stop();
+                      tts.shutdown();
+                  }
+                  super.onDestroy();
+              }
 
               @Override
               public void onBackPressed() {
@@ -61,7 +132,6 @@ jobs:
                   if (wv != null) {
                       wv.evaluateJavascript("(function(){ if(typeof handleAppBack==='function'){ return handleAppBack(); } return false; })()", value -> {
                           if ("true".equals(value)) {
-                              // Handled inside app (closed modal / drawer / quiz / went to Home)
                               return;
                           }
                           if (wv.canGoBack()) {
