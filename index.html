@@ -3096,6 +3096,32 @@
         navigator.serviceWorker.register("sw.js").catch(() => {});
       }
     });
+
+    // Android Capacitor Native Back Swipe / Button Fix
+    window.addEventListener("DOMContentLoaded", () => {
+      if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
+        window.Capacitor.Plugins.App.addListener("backButton", () => {
+          if (document.getElementById("roughPadModal")?.classList.contains("open")) return closeModal("roughPadModal");
+          if (document.getElementById("profileEditModal")?.classList.contains("open")) return closeModal("profileEditModal");
+          if (document.getElementById("aboutModal")?.classList.contains("open")) return closeModal("aboutModal");
+          if (document.getElementById("quizExitModal")?.classList.contains("open")) return closeQuizExitModal();
+          if (document.getElementById("navDrawer")?.classList.contains("open")) return toggleDrawer(false);
+          if (isQuizActive()) return requestExitQuiz(() => showQuizStart());
+          if (navStack.length > 1) {
+            navStack.pop();
+            switchTab(navStack[navStack.length - 1], false);
+            return;
+          }
+          const now = Date.now();
+          if (now - lastBackTap < 2000) {
+            window.Capacitor.Plugins.App.exitApp();
+          } else {
+            lastBackTap = now;
+            showToast("એપ બંધ કરવા ફરીથી બેક કરો");
+          }
+        });
+      }
+    });
   </script>
 </body>
 </html>
