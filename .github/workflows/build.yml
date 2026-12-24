@@ -31,11 +31,57 @@ jobs:
           cp manifest.json www/
           cp icon.png www/
 
-      - name: Install Capacitor
-        run: npm install
+      - name: Install Capacitor & App Plugin
+        run: |
+          npm install
+          npm install @capacitor/app@^6.0.0
 
       - name: Add Android Platform
         run: npx cap add android
+
+      - name: Patch MainActivity for Native Back Swipe Fix
+        run: |
+          MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
+          echo "Patching: $MAIN_ACT"
+          PKG=$(head -n 1 "$MAIN_ACT")
+          cat <<EOF > "$MAIN_ACT"
+          $PKG
+
+          import android.os.Bundle;
+          import android.webkit.WebView;
+          import android.widget.Toast;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              private long lastBackPress = 0;
+
+              @Override
+              public void onBackPressed() {
+                  WebView wv = getBridge().getWebView();
+                  if (wv != null) {
+                      wv.evaluateJavascript("(function(){ if(typeof handleAppBack==='function'){ return handleAppBack(); } return false; })()", value -> {
+                          if ("true".equals(value)) {
+                              // Handled inside app (closed modal / drawer / quiz / went to Home)
+                              return;
+                          }
+                          if (wv.canGoBack()) {
+                              wv.goBack();
+                          } else {
+                              long now = System.currentTimeMillis();
+                              if (now - lastBackPress < 2000) {
+                                  MainActivity.super.onBackPressed();
+                              } else {
+                                  lastBackPress = now;
+                                  Toast.makeText(MainActivity.this, "એપ બંધ કરવા ફરીથી બેક કરો", Toast.LENGTH_SHORT).show();
+                              }
+                          }
+                      });
+                  } else {
+                      super.onBackPressed();
+                  }
+              }
+          }
+          EOF
 
       - name: Sync Web Assets to Android
         run: npx cap sync android
