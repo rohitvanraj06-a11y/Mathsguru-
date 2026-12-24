@@ -1975,6 +1975,9 @@
     }
     function stopAudioGhadiya() {
       audioPlaying = false; clearTimeout(audioTimer);
+      if (window.AndroidTTS && typeof window.AndroidTTS.stop === "function") {
+        try { window.AndroidTTS.stop(); } catch (e) {}
+      }
       if (mp3Player) { try { mp3Player.pause(); mp3Player.currentTime = 0; } catch (e) {} mp3Player = null; }
       if ("speechSynthesis" in window) { try { window.speechSynthesis.cancel(); } catch (e) {} }
       const btn = document.getElementById("audioGhadiyaBtn");
@@ -2017,9 +2020,37 @@
       const n = currentGhadiyaNum;
       const rate = parseFloat(document.getElementById("audioSpeedSel")?.value || "0.92");
       const styleMode = document.getElementById("audioStyleSel")?.value || "chime";
+      const isSong = (styleMode === "chime");
       audioPlaying = true;
       document.getElementById("audioGhadiyaBtn").textContent = "⏹ બંધ કરો";
 
+      // 1. Native Android APK TTS Bridge (Song-type + Normal Female AI Voice)
+      if (window.AndroidTTS && typeof window.AndroidTTS.speak === "function") {
+        let step = 1;
+        function speakNativeNext() {
+          if (!audioPlaying || step > 10) { stopAudioGhadiya(); return; }
+          highlightGhadiyaRow(step - 1);
+          if (isSong) playSoftChime(step);
+          const prod = n * step;
+          const nW = numToGujWord(n), pW = numToGujWord(prod);
+          const line = styleMode === "simple"
+            ? `${nW} ગુણ્યા ${numToGujWord(step)} બરાબર ${pW}`
+            : `${nW} ${GU_MULT_WORDS[step]} ${pW}`;
+          try {
+            window.AndroidTTS.speak(line, rate, isSong);
+          } catch (e) {
+            stopAudioGhadiya();
+            return;
+          }
+          step++;
+          const waitMs = Math.round((isSong ? 2450 : 2100) / Math.max(0.65, rate));
+          audioTimer = setTimeout(speakNativeNext, waitMs);
+        }
+        speakNativeNext();
+        return;
+      }
+
+      // 2. Fallback for Browser (Chrome / Web)
       let wasSpeaking = false;
       if ("speechSynthesis" in window) {
         try {
@@ -2036,7 +2067,7 @@
         function speakNext() {
           if (!audioPlaying || step > 10) { stopAudioGhadiya(); return; }
           highlightGhadiyaRow(step - 1);
-          if (styleMode === "chime") playSoftChime(step);
+          if (isSong) playSoftChime(step);
           const prod = n * step;
           const nW = numToGujWord(n), pW = numToGujWord(prod);
           let line = "";
@@ -2050,9 +2081,9 @@
           const u = new SpeechSynthesisUtterance(line);
           if (voice) u.voice = voice;
           u.lang = isGuj ? "gu-IN" : "en-IN";
-          u.rate = rate;
-          u.pitch = 1.08;
-          u.onend = () => { step++; audioTimer = setTimeout(speakNext, styleMode === "chime" ? 320 : 240); };
+          u.rate = isSong ? Math.max(0.75, rate - 0.08) : rate;
+          u.pitch = isSong ? 1.20 : 1.06;
+          u.onend = () => { step++; audioTimer = setTimeout(speakNext, isSong ? 320 : 240); };
           u.onerror = () => stopAudioGhadiya();
           window.speechSynthesis.speak(u);
         }
